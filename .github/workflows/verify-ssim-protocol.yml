@@ -1,0 +1,22 @@
+name: Check documented SSIM protocol
+on:
+  push:
+    branches: [ci/ssim-protocol-reference]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install numpy==1.26.4 scipy==1.13.1 scikit-image==0.24.0 opencv-python-headless==4.11.0.86 requests huggingface-hub tqdm pyyaml
+      - run: python -m pip install --no-deps .
+      - run: python scripts/verify_ssim_protocol.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ssim-reference-values
+          path: ssim-reference.json
