@@ -1,0 +1,36 @@
+name: Check LIQE training patch sampling
+on:
+  push:
+    branches: [ci/liqe-training-patch-sampling]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install pytest numpy scipy opencv-python-headless requests huggingface-hub tqdm pyyaml ftfy regex
+      - run: python -m pip install --no-deps -e .
+      - name: Reproduce both failures on the upstream implementation
+        run: |
+          git restore --source=379fc862dd4162ac2c9ca0bfb11d47671e332b19 -- pyiqa/archs/liqe_arch.py
+          code=0
+          python -m pytest -q tests/test_liqe_patch_sampling.py --junitxml=baseline.xml || code=$?
+          test "$code" -eq 1
+          python - <<'PY'
+          from xml.etree.ElementTree import parse
+          cases = parse('baseline.xml').findall('.//testcase')
+          assert len(cases) == 2
+          failures = [c.find('failure').get('message') for c in cases]
+          assert any('not close' in m for m in failures), failures
+          assert any('out of bounds' in m for m in failures), failures
+          PY
+          git restore -- pyiqa/archs/liqe_arch.py
+      - name: Verify the patched implementation
+        run: python -m pytest -q tests/test_liqe_patch_sampling.py tests/test_liqe_text_features.py
