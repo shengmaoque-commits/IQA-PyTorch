@@ -1,0 +1,38 @@
+name: Check FID CLI folder dispatch
+on:
+  push:
+    branches: [ci/fid-cli-folders]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install pytest numpy==1.26.4 scipy==1.13.1 opencv-python-headless==4.11.0.86 requests huggingface-hub tqdm pyyaml
+      - run: python -m pip install --no-deps -e .
+      - name: Reproduce four CLI failures on upstream ad117e1
+        run: |
+          git restore --source=ad117e190898ad370661038454df0aaf8cf27b49 -- pyiqa/pyiqa_cmd.py
+          code=0
+          python -m pytest -q tests/test_cli_fid.py --junitxml=baseline.xml || code=$?
+          test "$code" -eq 1
+          python - <<'PY'
+          from xml.etree.ElementTree import parse
+          cases = parse('baseline.xml').findall('.//testcase')
+          errors = [c.find('failure').get('message') for c in cases if c.find('failure') is not None]
+          assert len(cases) == 6 and len(errors) == 4, errors
+          assert sum('Number of images' in msg for msg in errors) == 2
+          assert sum('has no attribute' in msg for msg in errors) == 2
+          PY
+          git restore -- pyiqa/pyiqa_cmd.py
+      - name: Test the patch and existing distance calculations
+        run: python -m pytest -q tests/test_cli_fid.py tests/test_fid_frechet_distance.py
+      - name: Read two unequal PNG sets through the CLI with a small feature extractor
+        run: python scripts/check_cli_fid_folders.py
